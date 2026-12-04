@@ -59,7 +59,7 @@ def gather_elements(catalog_path: Path) -> list:
                 for item in element[key]:
                     item['url'] = urls[item['uri']]
             if isinstance(element[key], dict):
-                element[key]['url'] = urls[item['uri']]
+                element[key]['url'] = urls[element[key]['uri']]
 
     return sorted(elements, key=lambda x: x["uri"])
 
