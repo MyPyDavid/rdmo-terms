@@ -9,11 +9,20 @@ import typer
 from dotenv import load_dotenv
 
 from .config import base_url, catalog_path, public_path
+from .content.cli import atomic
 from .utils import copy_static, download_assets, gather_elements, get_template
 
 load_dotenv('.env')
 
 app = typer.Typer()
+app.add_typer(atomic, name='atomic')
+
+
+def configured_catalog():
+    if catalog_path is None:
+        raise typer.BadParameter('Set CATALOG_PATH to the RDMO catalog checkout.')
+    return catalog_path
+
 
 @app.command()
 def build():
@@ -28,7 +37,7 @@ def build():
 def index():
     template = get_template('index.html')
 
-    elements = gather_elements(catalog_path)
+    elements = gather_elements(configured_catalog())
 
     html = template.render(base_url=base_url, elements=elements)
     html_path = public_path / 'index.html'
@@ -40,7 +49,7 @@ def index():
 @app.command()
 def elements():
     module_elements = defaultdict(list)
-    for element in gather_elements(catalog_path):
+    for element in gather_elements(configured_catalog()):
         module_elements[element['module']].append(element)
 
     for module, elements in module_elements.items():
@@ -55,7 +64,7 @@ def elements():
 
 @app.command()
 def element():
-    for element in gather_elements(catalog_path):
+    for element in gather_elements(configured_catalog()):
         template = get_template('element.html')
 
         html = template.render(base_url=base_url, element=element)

@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<rdmo xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0.0">
+  <attribute dc:uri="https://example.test/domain/001">
+    <uri_prefix>https://example.test</uri_prefix>
+    <key>001</key>
+  </attribute>
+  <question dc:uri="https://example.test/q">
+    <attribute dc:uri="https://example.test/domain/001"/>
+    <is_collection>False</is_collection>
+    <text lang="de"/>
+    <text lang="en">A?</text>
+    <width>6</width>
+  </question>
+  <question dc:uri="https://example.test/q">
+    <attribute dc:uri="https://example.test/domain/001"/>
+    <is_collection>False</is_collection>
+    <text lang="de"/>
+    <text lang="en">A?</text>
+    <width>6</width>
+  </question>
+  <question dc:uri="https://example.test/q">
+    <attribute dc:uri="https://example.test/domain/001"/>
+    <is_collection>False</is_collection>
+    <text lang="de"/>
+    <text lang="en">B?</text>
+    <width>6</width>
+  </question>
+</rdmo>
