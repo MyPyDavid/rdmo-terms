@@ -1,0 +1,20 @@
+{
+  "name": "terms-atomic-browser-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build --base=/terms/ --outDir dist"
+  },
+  "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
+    "@noble/ed25519": "3.1.0",
+    "@noble/hashes": "2.2.0",
+    "fast-json-stable-stringify": "2.1.0",
+    "loro-crdt": "1.12.1",
+    "rrule": "2.8.1",
+    "ulidx": "2.4.1"
+  },
+  "devDependencies": {
+    "vite": "6.4.6"
+  }
+}

@@ -12,6 +12,9 @@ __pycache__/
 /venv
 
 public/
+/build/
+/.venv/
+/.playwright-cli/
 
 .env
 .aider*

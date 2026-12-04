@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>RDMO Terms Atomic Store experiment</title>
+  <body>
+    <main>
+      <h1>RDMO Terms Atomic Store experiment</h1>
+      <p id="status" role="status">Loading resources…</p>
+      <label for="attribute">Inspect an Attribute</label>
+      <select id="attribute"></select>
+      <section id="detail"></section>
+      <form id="draft" hidden>
+        <h2>Local draft of the fixture Question</h2>
+        <p id="draft-status" role="status"></p>
+        <button id="open-db" type="button">Open local draft</button>
+        <label for="german">German wording</label>
+        <input id="german" disabled>
+        <button id="save" disabled>Save draft</button>
+      </form>
+      <h2>Questions</h2>
+      <ul id="questions"></ul>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
