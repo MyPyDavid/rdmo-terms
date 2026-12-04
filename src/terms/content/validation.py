@@ -1,8 +1,10 @@
 """Integrity checks for the portable graph artifact."""
 
 import json
+from datetime import datetime
 from urllib.parse import urlsplit
 
+from .attribution import COMMIT_SHA, SIDECAR, public_name
 from .graph import read_graph
 from .schema import (
     CORE,
@@ -45,6 +47,10 @@ def valid_value(value, datatype, subjects):
         return True
     scalar_types = {'integer': {int}, 'float': {int, float}, 'boolean': {bool}, 'uri': {str}, 'string': {str}}
     return type(value) in scalar_types[datatype]
+
+
+def valid_names(values):
+    return isinstance(values, list) and all(public_name(value) == value and value for value in values)
 
 
 def validate_links(graph):
@@ -98,7 +104,7 @@ def validate_links(graph):
                 if target(definition, DEFINITION_KINDS)['identity'] != subject:
                     raise ValueError(f'Definition ownership differs at {definition}')
         elif cls == class_id('SourceOccurrence'):
-            target(row['sourceFile'], {class_id('SourceFile')})
+            file = target(row['sourceFile'], {class_id('SourceFile')})
             if (
                 row['ordinal'] < 1 or not isinstance(row['sourceTree'], dict)
                 or not isinstance(row['appliedDefaults'], dict)
@@ -107,6 +113,19 @@ def validate_links(graph):
                 raise ValueError(f'Invalid source evidence at {subject}')
             if 'identity' in row:
                 identity(row['identity'])
+            if 'declaredCreators' in row or 'creatorSource' in row:
+                names = row.get('declaredCreators')
+                if not names or not valid_names(names) or row.get('creatorSource') not in {'xml', SIDECAR}:
+                    raise ValueError(f'Invalid declared creator credit at {subject}')
+            commits = [row['firstRecorded']] if 'firstRecorded' in row else []
+            if 'gitChanges' in row:
+                if not commits:
+                    raise ValueError(f'Missing first Git record at {subject}')
+                commits.extend(row['gitChanges'])
+            for commit in commits:
+                attribution = target(commit, {class_id('GitAttribution')})
+                if attribution['sourceNamespace'] != file['sourceNamespace']:
+                    raise ValueError(f'Git attribution namespace differs at {subject}')
             if 'definition' in row:
                 definition = target(row['definition'], DEFINITION_KINDS)
                 kind_matches = DEFINITION_KINDS[definition['isA'][0]] == row['kind']
@@ -115,6 +134,15 @@ def validate_links(graph):
         elif cls == class_id('ContentBundle'):
             for source in row['sourceFiles']:
                 target(source, {class_id('SourceFile')})
+        elif cls == class_id('GitAttribution'):
+            author = row.get('gitAuthor')
+            date = datetime.fromisoformat(row['commitDate'])
+            if (
+                not COMMIT_SHA.fullmatch(row['commitSha']) or date.tzinfo is None
+                or not valid_names(row['gitCoAuthors'])
+                or (author is not None and public_name(author) != author)
+            ):
+                raise ValueError(f'Invalid Git attribution at {subject}')
         elif cls == class_id('OrderedReference'):
             identity(row['target'])
         elif cls == class_id('Diagnostic'):

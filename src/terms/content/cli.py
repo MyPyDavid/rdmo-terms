@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import typer
 
 from ..config import public_path
+from .attribution import SIDECAR, git, read_history, read_sidecar, repository_root
 from .graph import build_graph
 from .schema import (
     DEFAULT_BASE,
@@ -108,11 +109,35 @@ def convert(
     revision: str | None = None,
     source_prefix: Annotated[Path | None, typer.Option(help='Source root relative to its repository.')] = None,
     base: str = DEFAULT_BASE,
+    git_provenance: Annotated[
+        bool, typer.Option(help='Verify XML and read attribution from a pinned, full Git history.'),
+    ] = False,
 ):
     """Emit the graph and its ontology from a selected XML bundle."""
     try:
         sources = inputs(source, file, group)
         manifest = audit(sources)
+        root = repository_root(source)
+        repository_prefix = source.resolve().relative_to(root.resolve()) if root else Path('.')
+        paths = [(repository_prefix / item.path).as_posix() for item in sources]
+        history = {}
+        if git_provenance:
+            if root is None:
+                raise ValueError('--git-provenance requires a Git checkout')
+            if git(root, 'rev-parse', '--is-shallow-repository').strip() == b'true':
+                raise ValueError('--git-provenance requires a full Git checkout (fetch history with --unshallow)')
+            if source_prefix is not None and source_prefix != repository_prefix:
+                raise ValueError('The source prefix must match the source directory in the Git repository')
+            source_prefix = repository_prefix
+            revision = git(
+                root, 'rev-parse', '--verify', '--end-of-options', f'{revision or "HEAD"}^{{commit}}',
+            ).decode('ascii').strip()
+            sidecar_data, history = read_history(root, revision, sources, paths)
+        else:
+            sidecar = (root or source) / SIDECAR
+            sidecar_data = sidecar.read_bytes() if sidecar.exists() else b'{}'
+        credits, credit_problems = read_sidecar(sidecar_data)
+        local_paths = dict(zip(paths, (item.path for item in sources), strict=True))
         revision = revision or 'sha256:' + fingerprint([(item.path, item.digest) for item in sources])
         if source_prefix is None:
             source_prefix = Path('testing/xml/elements') if source.resolve() == FIXTURES.resolve() else Path('.')
@@ -120,10 +145,14 @@ def convert(
             raise ValueError('The source prefix must be relative to the source repository')
         graph, diagnostics = build_graph(
             sources, namespace=namespace, revision=revision, source_root=source_prefix.as_posix(),
-            bundle=group or 'selection', base=base,
+            bundle=group or 'selection', base=base, history=history,
+            credits={(local_paths[path], kind, uri): names for (path, kind, uri), names in credits.items()
+                     if path in local_paths},
+            credit_problems=credit_problems,
         )
         manifest |= {'namespace': namespace, 'revision': revision, 'sourceRoot': source_prefix.as_posix(),
                      'normalizer': NORMALIZER, 'ontology': SCHEMA,
+                     'gitProvenance': git_provenance,
                      'diagnostics': dict(Counter(entry['code'] for entry in diagnostics))}
         manifest['counts']['resources'] = len(graph)
         manifest['counts']['normalizedDefinitions'] = sum(property_id('semanticFingerprint') in row for row in graph)

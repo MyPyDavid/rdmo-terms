@@ -68,11 +68,17 @@ TERMS = {
     'SourceFile': {
         'sourceNamespace': 'string', 'revision': 'string', 'sourceRoot': 'string',
         'relativePath': 'string', 'sha256': 'string',
-        'xmlVersion': 'string', 'requiredVersion': 'string',
+        'xmlVersion': 'string', 'requiredVersion': 'string', 'gitHistoryIncomplete': 'boolean',
     },
     'SourceOccurrence': {
         'sourceFile': 'atomicURL', 'identity': 'atomicURL', 'ordinal': 'integer', 'kind': 'string',
         'rawFingerprint': 'string', 'sourceTree': 'json', 'definition': 'atomicURL', 'appliedDefaults': 'json',
+        'declaredCreators': 'json', 'creatorSource': 'string',
+        'firstRecorded': 'atomicURL', 'gitChanges': 'resourceArray',
+    },
+    'GitAttribution': {
+        'sourceNamespace': 'string', 'commitSha': 'string', 'commitDate': 'string',
+        'gitAuthor': 'string', 'gitCoAuthors': 'json',
     },
     'Diagnostic': {
         'code': 'string', 'severity': 'string', 'message': 'string', 'related': 'resourceArray', 'details': 'json',
@@ -84,6 +90,7 @@ TERMS_REQUIRED = {
     'ElementIdentity': ('rdmoUri', 'observedKinds', 'definitions'),
     'SourceFile': ('sourceNamespace', 'revision', 'sourceRoot', 'relativePath'),
     'SourceOccurrence': ('sourceFile', 'ordinal', 'kind', 'rawFingerprint', 'sourceTree', 'appliedDefaults'),
+    'GitAttribution': ('sourceNamespace', 'commitSha', 'commitDate', 'gitCoAuthors'),
     'Diagnostic': ('code', 'severity', 'message', 'related', 'details'),
     'ContentBundle': ('bundleName', 'sourceFiles'),
     'OrderedReference': ('target', 'relationship', 'order'),

@@ -33,7 +33,8 @@ converting. These commands use the revision from the experiment.
 ```sh
 catalog_revision=671064056626e88998d7ac8f0a1d8686fb740009
 rdmo-terms atomic convert --source ../rdmo-catalog --file rdmorganiser \
-  --namespace rdmorganiser/rdmo-catalog --revision "$catalog_revision" --output build/corpus-official
+  --namespace rdmorganiser/rdmo-catalog --revision "$catalog_revision" --git-provenance \
+  --output build/corpus-official
 rdmo-terms atomic convert --source ../rdmo-catalog --file shared \
   --namespace rdmorganiser/rdmo-catalog --revision "$catalog_revision" --output build/corpus-shared
 rdmo-terms atomic render --input build/corpus-official --output build/catalog-site/terms \
@@ -57,6 +58,38 @@ Use **View this identity in the full collection** to compare variants
 across exports. For a full graph or schema download, use the data links
 on the collection page. Catalog views are derived from the serialized
 graph and do not read XML or merge definitions from dependency files.
+
+## Creator declarations and catalog history
+
+Declare creators by adding one plain-text `<dc:creator>` tag per name
+to a top-level RDMO element. An optional `terms-attribution.json` at the
+repository root supplies fallback names when an occurrence has no valid
+XML declaration. Keys are the repository-relative XML path, the element
+kind, and the exact declared URI, in that order.
+
+```json
+{
+  "rdmorganiser/questions/questions-example.xml": {
+    "catalog": {
+      "https://example.org/terms/questions/example": ["Alex Rivera", "Sam Patel"]
+    }
+  }
+}
+```
+
+`--git-provenance` requires a full checkout. It resolves `--revision`
+(default `HEAD`) to a commit, verifies selected XML bytes, and reads the
+sidecar at that commit. It walks the first-parent history of each export,
+following detected renames. Catalog history records the first observed
+presence and later changes to each element's content. Git credits use
+commit author and co-author names. An import can credit the person who
+first recorded it in this repository separately from its declared
+creators. Parse failures are reported as gaps in the available history.
+
+Select **People** in the explorer to search creator and contributor names
+across element types. Each match lists the role that matched. Open an
+element's source occurrence for its XML evidence and catalog history.
+A catalog view uses the credits from its selected export.
 
 ## Input selection and output artifacts
 

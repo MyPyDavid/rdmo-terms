@@ -11,6 +11,7 @@ from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
 DC = '{http://purl.org/dc/elements/1.1/}'
+CREATOR = f'{DC}creator'
 FIXTURES = Path('../rdmo/testing/xml/elements')
 FIXTURE_GROUPS = {
     'small': ('attributes.xml', 'questionsets.xml', 'question.xml'),
@@ -56,6 +57,7 @@ class SourceFile:
     required_version: str | None = None
     occurrences: list = field(default_factory=list)
     problem: tuple[str, str] | None = None
+    history_gaps: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -92,23 +94,28 @@ def selected_paths(root, names=()):
     return sorted(paths)
 
 
+def parse_source(path, data):
+    source = SourceFile(path, hashlib.sha256(data).hexdigest())
+    try:
+        xml = ElementTree.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
+        source.version = xml.get('version')
+        source.required_version = xml.get('required')
+        if xml.tag != 'rdmo':
+            source.problem = ('unsupported-field-or-version', f'Expected rdmo root, got {xml.tag}')
+        else:
+            source.occurrences = [Occurrence(ordinal, node) for ordinal, node in enumerate(xml, start=1)]
+    except (ParseError, DefusedXmlException, LookupError, ValueError) as exc:
+        source.problem = ('parse-error', str(exc))
+    return source
+
+
 def read_sources(root, names=()):
     for relative in selected_paths(root, names):
-        source = SourceFile(relative.as_posix())
         try:
-            data = (root / relative).read_bytes()
-            source.digest = hashlib.sha256(data).hexdigest()
-            xml = ElementTree.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
-            source.version = xml.get('version')
-            source.required_version = xml.get('required')
-            if xml.tag != 'rdmo':
-                source.problem = ('unsupported-field-or-version', f'Expected rdmo root, got {xml.tag}')
-            else:
-                source.occurrences = [Occurrence(ordinal, node) for ordinal, node in enumerate(xml, start=1)]
-        except (ParseError, DefusedXmlException, LookupError, OSError) as exc:
+            yield parse_source(relative.as_posix(), (root / relative).read_bytes())
+        except OSError as exc:
             # OSError messages can contain absolute machine-specific paths.
-            source.problem = ('parse-error', exc.strerror if isinstance(exc, OSError) else str(exc))
-        yield source
+            yield SourceFile(relative.as_posix(), problem=('parse-error', exc.strerror))
 
 
 def audit(sources):

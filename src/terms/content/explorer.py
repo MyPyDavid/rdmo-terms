@@ -2,9 +2,11 @@
 
 import json
 from collections import defaultdict
+from urllib.parse import quote
 
 from jinja2 import Environment
 
+from .attribution import COMMIT_SHA, SIDECAR
 from .catalog_scope import catalog_views
 from .graph import read_graph
 from .schema import FIELDS, ORDERED, TARGETS, class_id, class_name
@@ -49,8 +51,12 @@ PAGE = ENV.from_string("""
     </nav>
   </div>
   <section class="panel search-panel" aria-labelledby="search-title">
-    <h2 id="search-title">Find Attributes</h2>
-    <label for="phrase">Search Attribute fields and Question wording</label>
+    <h2 id="search-title">Search the collection</h2>
+    <label for="search-mode">Search mode</label>
+    <select id="search-mode">
+      <option value="fields">Attributes</option><option value="people">People</option>
+    </select>
+    <label id="phrase-label" for="phrase">Attribute fields and Question wording</label>
     <input id="phrase" type="search" placeholder="For example, project acronym">
     <p id="search-status" class="muted" role="status" hidden></p>
     <ol id="results" class="results"></ol>
@@ -111,6 +117,16 @@ PAGE = ENV.from_string("""
   {% elif not detail.variants %}
     <p class="warning">No normalized definition in this {{ 'export' if scope else 'collection' }}.</p>
   {% endif %}
+  {% if detail.attribution %}
+    <section class="panel attribution"><h2>Attribution</h2>
+      <dl>{% for role, credits in detail.attribution.items() %}
+        <dt>{{ role }}</dt>
+        <dd>{% for name, anchor in credits.items() %}
+          <a href="#{{ anchor }}">{{ name }}</a>{% if not loop.last %}, {% endif %}
+        {% endfor %}</dd>
+      {% endfor %}</dl>
+    </section>
+  {% endif %}
   {% if detail.catalogs %}
     <section aria-labelledby="views-heading">
       <h2 id="views-heading">View in a catalog export</h2>
@@ -167,8 +183,31 @@ PAGE = ENV.from_string("""
     {% if item.definition %} · <a href="#{{ item.definition }}">definition</a>{% endif %}</summary>
     <p>{{ item.namespace }} · {{ item.revision }} ·
     {{ 'XML version ' + item.version if item.version else 'Unversioned XML' }} · SHA-256 {{ item.digest }}</p>
+    {% if item.xml_url %}<p><a href="{{ item.xml_url }}">View supporting XML at this revision</a></p>{% endif %}
+    {% if item.creators or item.commits %}
+    <div id="{{ item.credit_anchor }}">
+      {% if item.creators %}<h3>Declared creators</h3>
+        <p>{{ item.creators | join(', ') }} ·
+        {% if item.creator_source == 'xml' %}<a href="#{{ item.evidence_anchor }}">dc:creator in the XML evidence</a>
+        {% elif item.sidecar_url %}<a href="{{ item.sidecar_url }}">{{ item.creator_source }}</a>
+        {% else %}{{ item.creator_source }}{% endif %}</p>
+      {% endif %}
+      {% if item.commits %}<h3>Catalog history</h3><ul>
+        {% for commit in item.commits %}
+        <li>{{ 'First recorded in Git' if loop.first else 'Content change' }} ·
+          {% if commit.url %}<a href="{{ commit.url }}">{{ commit.sha }}</a>{% else %}{{ commit.sha }}{% endif %}
+          · <time datetime="{{ commit.date }}">{{ commit.date[:10] }}</time>
+          {% if commit.author %} · {{ commit.author }}{% endif %}
+          {% if commit.co_authors %} · Co-authored by {{ commit.co_authors | join(', ') }}{% endif %}
+        </li>
+        {% endfor %}
+      </ul>{% endif %}
+    </div>{% endif %}
+    {% if item.history_incomplete %}
+      <p class="muted">Catalog history has gaps where historical XML could not be parsed.</p>
+    {% endif %}
     {% if item.defaults %}<p>Applied defaults: {{ item.defaults }}</p>{% endif %}
-    <pre>{{ item.evidence }}</pre></details></li>
+    <pre id="{{ item.evidence_anchor }}">{{ item.evidence }}</pre></details></li>
   {% else %}<li>No declarations in this {{ 'export' if scope else 'collection' }}.</li>{% endfor %}</ul></section>
 {% else %}
   <h1>{{ title }}</h1>
@@ -202,6 +241,9 @@ section { margin-block: 0 1.8rem }
 .panel, .cards li { padding: clamp(1rem, 3vw, 1.5rem); background: var(--surface);
   border: 1px solid var(--line); border-radius: .8rem }
 .search-panel { background: #edf5f2 }
+#search-mode { width: auto; margin-bottom: .65rem }
+.attribution dt { font-weight: 650 }
+.attribution dd + dt { margin-top: .65rem }
 input, select { font: inherit; padding: .55rem .7rem; color: var(--ink); background: var(--surface);
   border: 1px solid #879f9a; border-radius: .4rem; display: block }
 input { width: min(100%, 39rem); margin-top: .35rem }
@@ -221,7 +263,7 @@ select { width: 100%; margin-top: .2rem }
   background: #e4efeb; color: #234541; border-radius: .3rem }
 .caution, .warning { background: #fff0d6; color: var(--warn) }
 .warning { padding: .75rem 1rem; border-inline-start: .22rem solid var(--warn); border-radius: .3rem }
-.results li, .usages > li, .sources li { margin: .6rem 0; padding: .65rem .85rem; border-radius: .4rem;
+.results li, .usages > li, .sources > li { margin: .6rem 0; padding: .65rem .85rem; border-radius: .4rem;
   background: var(--surface); border: 1px solid var(--line); overflow-wrap: anywhere }
 .results li span { display: block; margin-top: .2rem; color: var(--quiet) }
 .stats, .wording { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .65rem }
@@ -243,6 +285,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .75rem; backgroun
 """
 SEARCH = """
 const input = document.querySelector('#phrase');
+const mode = document.querySelector('#search-mode');
+const phraseLabel = document.querySelector('#phrase-label');
 const results = document.querySelector('#results');
 const searchStatus = document.querySelector('#search-status');
 const kind = document.querySelector('#kind-filter');
@@ -265,7 +309,9 @@ kind.addEventListener('change', filterIdentities);
 state.addEventListener('change', filterIdentities);
 
 let loading;
-input.addEventListener('input', async () => {
+async function search() {
+  const selectedMode = mode.value;
+  const people = selectedMode === 'people';
   const tokens = input.value.toLowerCase().trim().split(/\\s+/).filter(Boolean);
   if (!tokens.length) {
     results.replaceChildren();
@@ -279,9 +325,12 @@ input.addEventListener('input', async () => {
       return response.json();
     });
     const data = await loading;
-    if (value !== input.value) return;
+    if (value !== input.value || selectedMode !== mode.value) return;
     const matches = data.map(item => {
-      const reasons = item.fields.filter(field => tokens.some(token => field.text.toLowerCase().includes(token)));
+      const reasons = (item[selectedMode] ?? []).filter(field => {
+        const text = field.text.toLowerCase();
+        return people ? tokens.every(token => text.includes(token)) : tokens.some(token => text.includes(token));
+      });
       const score = tokens.filter(token => reasons.some(field => field.text.toLowerCase().includes(token))).length;
       return { item, reasons, score };
     }).filter(match => match.score).sort((a, b) => {
@@ -302,17 +351,53 @@ input.addEventListener('input', async () => {
     searchStatus.hidden = false;
     searchStatus.textContent = matches.length
       ? 'Showing ' + Math.min(matches.length, 30) + ' of ' + matches.length + ' matches'
-      : 'No matching Attributes.';
+      : people ? 'No matching people.' : 'No matching Attributes.';
   } catch {
     loading = undefined;
-    if (value === input.value) {
+    if (value === input.value && selectedMode === mode.value) {
       results.replaceChildren();
       searchStatus.hidden = false;
       searchStatus.textContent = 'Search index unavailable.';
     }
   }
+}
+input.addEventListener('input', search);
+mode.addEventListener('change', () => {
+  const people = mode.value === 'people';
+  phraseLabel.textContent = people
+    ? 'Declared creator or Git contributor name' : 'Attribute fields and Question wording';
+  input.placeholder = people ? '' : 'For example, project acronym';
+  search();
 });
 """
+
+
+def catalog_github_url(namespace, route, sha):
+    if namespace == 'rdmorganiser/rdmo-catalog' and COMMIT_SHA.fullmatch(sha):
+        return f'https://github.com/rdmorganiser/rdmo-catalog/{route}/{sha}'
+    return None
+
+
+def occurrence_attribution(occurrence, file, path, resources):
+    namespace = file['sourceNamespace']
+    revision = catalog_github_url(namespace, 'blob', file['revision'])
+    commits = []
+    first = occurrence.get('firstRecorded')
+    for identifier in ([first] if first else []) + occurrence.get('gitChanges', []):
+        record = resources[identifier]
+        sha = record['commitSha']
+        commits.append({
+            'sha': sha, 'date': record['commitDate'], 'author': record.get('gitAuthor'),
+            'co_authors': record['gitCoAuthors'], 'url': catalog_github_url(record['sourceNamespace'], 'commit', sha),
+        })
+    anchor = 'source-' + fingerprint(occurrence['@id'])
+    return {
+        'creators': occurrence.get('declaredCreators', []), 'creator_source': occurrence.get('creatorSource'),
+        'commits': commits, 'history_incomplete': file.get('gitHistoryIncomplete'),
+        'xml_url': f'{revision}/{quote(path)}' if revision else None,
+        'sidecar_url': f'{revision}/{SIDECAR}' if revision else None,
+        'credit_anchor': anchor + '-credits', 'evidence_anchor': anchor + '-xml',
+    }
 
 
 def graph_views(graph, *, scoped=False):
@@ -415,18 +500,45 @@ def graph_views(graph, *, scoped=False):
             file = resources[occurrence['sourceFile']]
             definition = occurrence.get('definition')
             root = file['sourceRoot']
+            path = file['relativePath'] if root == '.' else f'{root}/{file["relativePath"]}'
             detail['occurrences'].append({
-                'file': file['relativePath'] if root == '.' else f'{root}/{file["relativePath"]}',
+                'file': path,
                 'ordinal': occurrence['ordinal'], 'revision': file['revision'], 'namespace': file['sourceNamespace'],
                 'version': file.get('xmlVersion'),
                 'digest': file.get('sha256'), 'definition': fingerprint(definition) if definition else None,
                 'evidence': json.dumps(occurrence['sourceTree'], indent=2, ensure_ascii=False),
                 'defaults': occurrence['appliedDefaults'],
-            })
+            } | occurrence_attribution(occurrence, file, path, resources))
         detail['occurrences'].sort(key=lambda row: (row['file'], row['ordinal']))
+        attribution = {'Declared creators': {}, 'First recorded in Git': {}, 'Git contributors': {}}
+        people = {}
+        for item in detail['occurrences']:
+            anchor = item['credit_anchor']
+            for name in item['creators']:
+                attribution['Declared creators'].setdefault(name, anchor)
+                people['Declared creator', name] = None
+            for index_in_history, commit in enumerate(item['commits']):
+                author = commit['author']
+                names = ([author] if author else []) + commit['co_authors']
+                if index_in_history == 0:
+                    for name in names or [commit['sha'][:12]]:
+                        attribution['First recorded in Git'].setdefault(name, anchor)
+                for name in names:
+                    attribution['Git contributors'].setdefault(name, anchor)
+                if author:
+                    role = 'First recorded in Git' if index_in_history == 0 else 'Git contributor'
+                    people[role, author] = None
+                for name in commit['co_authors']:
+                    people['Git co-author', name] = None
+        detail['attribution'] = {role: names for role, names in attribution.items() if names}
         details[identifier] = detail
+        search_entry = label(identifier, 'identity/')
         if 'attribute' in identity['observedKinds'] or any(field == 'attribute' for _, field in incoming[identifier]):
-            search.append(label(identifier, 'identity/') | {'fields': fields})
+            search_entry['fields'] = fields
+        if people:
+            search_entry['people'] = [{'field': role, 'text': name} for role, name in people]
+        if 'fields' in search_entry or 'people' in search_entry:
+            search.append(search_entry)
 
     for diagnostic in diagnostics:
         anchors = [item for item in diagnostic['related'] if item in identities]

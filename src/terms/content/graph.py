@@ -5,6 +5,7 @@ import re
 from collections import Counter, defaultdict
 from urllib.parse import urlsplit
 
+from .attribution import declared_creators
 from .schema import (
     DEFAULT_BASE,
     FIELDS,
@@ -16,7 +17,7 @@ from .schema import (
     property_id,
     resource,
 )
-from .source import DC, fingerprint, source_tree
+from .source import CREATOR, DC, fingerprint, source_tree
 
 LANGUAGE = re.compile(r'[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*')
 VERSION = re.compile(r'[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}')
@@ -50,6 +51,8 @@ def normalize(occurrence):
     values, applied, issues = {}, {}, []
     seen = set()
     for node in occurrence.node:
+        if node.tag == CREATOR:
+            continue
         name = 'comment' if node.tag == f'{DC}comment' else node.tag
         datatype = fields.get(name)
         if datatype is None:
@@ -147,7 +150,10 @@ def version_supported(source):
     return source.version is None or int(source.version.split('.')[0]) == 2
 
 
-def build_graph(sources, *, namespace, revision, source_root='.', bundle='selection', base=DEFAULT_BASE):
+def build_graph(
+    sources, *, namespace, revision, source_root='.', bundle='selection', base=DEFAULT_BASE,
+    credits=None, credit_problems=(), history=None,
+):
     parsed = urlsplit(base)
     if parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.query or parsed.fragment:
         raise ValueError('The publication namespace must be an HTTP(S) URL without a query or fragment')
@@ -160,6 +166,8 @@ def build_graph(sources, *, namespace, revision, source_root='.', bundle='select
     referenced_uris = set()
     links = []
     files = []
+    credits = credits or {}
+    history = history or {}
 
     def subject(category, value):
         return f'{base}{category}/{fingerprint(value)}'
@@ -176,6 +184,15 @@ def build_graph(sources, *, namespace, revision, source_root='.', bundle='select
         identifier = subject('diagnostic', entry)
         resources[identifier] = resource(identifier, 'Diagnostic', **entry)
 
+    def commit_subject(commit):
+        identifier = subject('git-attribution', [namespace, commit.sha])
+        if identifier not in resources:
+            resources[identifier] = resource(
+                identifier, 'GitAttribution', sourceNamespace=namespace, commitSha=commit.sha,
+                commitDate=commit.date, gitAuthor=commit.author, gitCoAuthors=list(commit.co_authors),
+            )
+        return identifier
+
     for source in sources:
         file_id = subject('source', [namespace, revision, source_root, source.path, source.digest])
         files.append(file_id)
@@ -183,7 +200,13 @@ def build_graph(sources, *, namespace, revision, source_root='.', bundle='select
             file_id, 'SourceFile', sourceNamespace=namespace, revision=revision, sourceRoot=source_root,
             relativePath=source.path,
             sha256=source.digest, xmlVersion=source.version, requiredVersion=source.required_version,
+            gitHistoryIncomplete=True if source.history_gaps else None,
         )
+        for gap in source.history_gaps:
+            diagnostic(
+                'git-history-gap', 'Historical XML could not be parsed in catalog history',
+                [file_id], details=gap,
+            )
         if source.problem:
             code, message = source.problem
             diagnostic(code, message, [file_id], severity='error')
@@ -253,10 +276,21 @@ def build_graph(sources, *, namespace, revision, source_root='.', bundle='select
                             definition_id, class_name(kind), identity=identity(uri),
                             semanticFingerprint=semantic_fp, normalizer=NORMALIZER, **mapped,
                         )
+            key = (source.path, kind, uri)
+            names, creator_source, malformed = declared_creators(occurrence, credits.get(key))
+            if malformed:
+                diagnostic(
+                    'invalid-creator-credit', 'Expected a name in a plain dc:creator tag',
+                    [occurrence_id, identity(uri)] if uri else [occurrence_id], details={'count': malformed},
+                )
+            first, edits = history.get(key, (None, ()))
             resources[occurrence_id] = resource(
                 occurrence_id, 'SourceOccurrence', sourceFile=file_id, ordinal=occurrence.ordinal, kind=kind,
                 identity=identity(uri) if uri else None, rawFingerprint=raw_fp, sourceTree=raw,
                 definition=definition_id, appliedDefaults=applied,
+                declaredCreators=names, creatorSource=creator_source,
+                firstRecorded=commit_subject(first) if first else None,
+                gitChanges=[commit_subject(edit) for edit in edits] if edits else None,
             )
 
     for uri in sorted(referenced_uris | kinds.keys()):
@@ -312,6 +346,11 @@ def build_graph(sources, *, namespace, revision, source_root='.', bundle='select
 
     bundle_id = subject('bundle', [bundle, sorted(files)])
     resources[bundle_id] = resource(bundle_id, 'ContentBundle', bundleName=bundle, sourceFiles=sorted(files))
+    for problem in credit_problems:
+        diagnostic(
+            'invalid-creator-credit', f'Malformed creator credit in terms-attribution.json. {problem["reason"]}',
+            [bundle_id], details=problem,
+        )
     return sorted(resources.values(), key=lambda item: item['@id']), sorted(diagnostics, key=fingerprint)
 
 

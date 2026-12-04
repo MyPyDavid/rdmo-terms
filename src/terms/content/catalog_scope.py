@@ -78,7 +78,11 @@ def dependency_view(rows, atomic, observed, source, catalog):
     included = {source, *seen, *dependencies}
     for identity, selected in definitions.items():
         local = [row for row in observed[identity] if row.get('definition') in selected or 'definition' not in row]
-        included.update(row['@id'] for row in local)
+        for row in local:
+            included.add(row['@id'])
+            if 'firstRecorded' in row:
+                included.add(row['firstRecorded'])
+            included.update(row.get('gitChanges', ()))
     projected = [atomic[subject] for subject in sorted(included)]
     for identity, selected in sorted(definitions.items()):
         kinds = sorted({row['kind'] for row in observed[identity]})

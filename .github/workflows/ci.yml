@@ -50,6 +50,7 @@ jobs:
         with:
           repository: rdmorganiser/rdmo-catalog
           path: rdmo-catalog
+          fetch-depth: 0
 
       # 3) Python setup
       - name: Set up Python 3.13
@@ -80,6 +81,7 @@ jobs:
             --file rdmorganiser \
             --namespace rdmorganiser/rdmo-catalog \
             --revision "$revision" \
+            --git-provenance \
             --output build/corpus-official
           rdmo-terms atomic validate --input build/corpus-official
           # Render outside the protected public directory before staging the preview.
