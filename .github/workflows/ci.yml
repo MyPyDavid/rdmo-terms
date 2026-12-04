@@ -37,7 +37,6 @@ jobs:
     name: Build HTML (convert from rdmo-catalog)
     runs-on: ubuntu-24.04
     env:
-      BASE_URL: /terms/
       CATALOG_PATH: rdmo-catalog/rdmorganiser
       PUBLIC_PATH: public
     steps:
@@ -64,15 +63,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install .
 
-      # 4) Run build scripts (they write into PUBLIC_PATH = public/)
-      # all: index element elements static
-      # 5) Copy static assets into public/
-      - name: Run rdmo-terms build
-        run: rdmo-terms build
-
-      # 6) Configure Pages (official action)
       - name: Setup Pages
+        id: pages
         uses: actions/configure-pages@v5
+
+      - name: Run rdmo-terms build
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_path }}
+        run: rdmo-terms build
 
       # 7) Upload public/ as the Pages artifact
       - name: Upload Pages artifact

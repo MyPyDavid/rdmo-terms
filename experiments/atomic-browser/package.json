@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --base=/terms/ --outDir dist"
+    "build": "vite build --base=./ --outDir dist"
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",

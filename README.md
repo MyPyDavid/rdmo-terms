@@ -62,6 +62,11 @@ rdmo-terms build
 rdmo-terms serve
 ```
 
+For a manual build hosted under a subpath, set `BASE_URL` to that path,
+for example `BASE_URL=/rdmo-terms rdmo-terms build`. The default is `/`.
+The GitHub Actions workflow gets the path from GitHub Pages automatically.
+The static Atomic explorer uses relative links and assets.
+
 The Atomic converter defaults to the fixture XML in the sibling `rdmo`
 checkout. It can also convert the sibling catalog checkout. For example:
 
