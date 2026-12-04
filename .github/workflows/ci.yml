@@ -72,6 +72,30 @@ jobs:
           BASE_URL: ${{ steps.pages.outputs.base_path }}
         run: rdmo-terms build
 
+      - name: Build Atomic Data preview
+        run: |
+          revision=$(git -C rdmo-catalog rev-parse HEAD)
+          rdmo-terms atomic convert \
+            --source rdmo-catalog \
+            --file rdmorganiser \
+            --namespace rdmorganiser/rdmo-catalog \
+            --revision "$revision" \
+            --output build/corpus-official
+          rdmo-terms atomic validate --input build/corpus-official
+          # Render outside the protected public directory before staging the preview.
+          rdmo-terms atomic render \
+            --input build/corpus-official \
+            --output build/atomic-preview \
+            --title 'RDMO Terms · Atomic Data Preview' \
+            --catalog-export rdmorganiser/questions/questions-rdmo.xml
+          mv build/atomic-preview public/preview
+
+      - name: Verify generated websites
+        run: |
+          test -s public/index.html
+          test -s public/preview/index.html
+          du -sh public
+
       # 7) Upload public/ as the Pages artifact
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -100,8 +124,13 @@ jobs:
     name: Deploy to GitHub Pages
     needs: build_html
     runs-on: ubuntu-24.04
-    # Only deploy on pushes to main (not PRs)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      (
+        github.repository == 'MyPyDavid/rdmo-terms' &&
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/experiment/atomic-data'
+      )
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
